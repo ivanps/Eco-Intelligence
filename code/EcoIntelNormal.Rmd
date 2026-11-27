@@ -1,0 +1,397 @@
+---
+title: "Measuring Ecological Intelligence on University Students"
+date: "`r Sys.Date()`"
+output: 
+  html_document:
+    toc: true
+    toc_depth: 2
+    toc_float: true
+    number_sections: true
+    theme: cerulean
+    highlight: tango
+    code_folding: hide
+knit: (function(inputFile, encoding) {
+  rmarkdown::render(inputFile, encoding = encoding) })
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_knit$set(root.dir = here::here())
+
+library(readxl)
+library(tidyr)
+library(dplyr)
+library(psych)
+library(ggplot2)
+library(Hmisc)
+library(ggcorrplot)
+library(lavaan)
+library(GGally)
+library(ggplot2)
+library(gridExtra)
+library(qqplotr)
+library(MASS)
+
+options(warn=-1)
+```
+
+## Intelligence Scale
+
+Ecological intelligence aims to develop social and environmental responsibility and awareness, to think critically, to pursue cooperative learning, and to bring about behavioral change in the long-term. 
+
+Ecological intelligence should have a holistic perspective because there are seen and unseen webs among biotic and abiotic factors in the world. According to the model of Okur-Berberoglu (2020), social intelligence and economy are subsets of ecological intelligence. Social intelligence refers to social responsibilities of people in terms of sustainability. Economy should be based on sustainable development instead of exploitation of environmental and human resources.
+
+Okur-Berberoglu (2020) developed a scale for ecological intelligence. The questionnaire consists of 12 questions based on a 5 Likert scale that were scored as 1-Completely disagree, 2-Partly disagree, 3-Not sure, 4-Partly agree, and 5-Completely agree. The questions were the following.        
+1. I get my full water bottle while leaving home.    
+2. I wonder about increasing of cancer events in industrial areas.    
+3. Degenerated environmental conditions can cause negative effect on mental health.     
+4. What a pitty!, people think that technology can solve every problem, althought technology cannot produce one gram organic honey.    
+5. The reflection of environmental problems can be seen at the same time, in succession, and more than one area.    
+6. I try to pattern people who have positive ecologic behavior in my social life.   
+7. I prefer to buy local vegetables and fruits.    
+8. I believe that one of the ways of fighting with obesity is environmental education.   
+9. I have remorse to know some goods I buy, are produced by explotation of human work.    
+10. One of the reasons of immigration of rural people, is the job lost due to global firms.     
+11. Global firms prevent local producer to have profit.    
+12. People, to immigrate to another place, are cheaper laborer sources for big companies. 
+
+This scale was based on Turkey and Turkish lifestyle, as the author comment in his work this scale should the tested and understood by other researchers.
+
+Two additional question were included to complement their previous answers:   
+13. En una escala del 1 al 10, ¿cómo consideras que cambió tu mentalidad y comportamiento respecto a la sostenibilidad, como resultado de lo que aprendiste en tu carrera profesional?  (Donde 1 es nada, 10 es totalmente)   
+14. Da alguna razón o justificación de tu respuesta anterior.
+
+## Descriptive statistics
+
+We read the clean data. The cleaning was done in Python. 
+
+```{r, echo=TRUE}
+data_file_path <- here::here("data", "Eco_Intel2_clean.xlsx")
+dfenc <- read_excel(data_file_path, sheet=1)
+```
+
+Some basic statistics.
+
+```{r, echo=TRUE}
+ggplot(dfenc, aes(x = reorder(campus, campus, FUN = length))) +
+  geom_bar(fill = "steelblue") +
+  geom_text(
+    stat = "count",
+    aes(label = after_stat(count)),
+    hjust = -0.2,
+    size = 3.5
+  ) +
+  coord_flip() +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.10))
+  ) +
+  labs(
+    title = "Students by Campus",
+    x = NULL,
+    y = "Number of students"
+  ) +
+  theme_minimal()
+```
+
+```{r, echo=TRUE}
+ggplot(dfenc, aes(x = "", fill = program)) +
+  geom_bar(width = 1) +
+  coord_polar("y") +
+  geom_text(
+    stat = "count",
+    aes(label = paste0(
+      after_stat(count), "\n",
+      scales::percent(after_stat(count / sum(count)), accuracy = 0.1)
+    )),
+    position = position_stack(vjust = 0.5)
+  ) +
+  theme_void() +
+  labs(title = "Students by Program", fill = "Program")
+```
+
+Now we compute the indicators and its statistics.
+
+```{r, echo=TRUE}
+options(width=200)
+dfenc <- dfenc %>%
+  mutate(holis = (holis1+holis2+holis3+holis4+holis5)/5,
+         social = (social1+social2+social3+social4)/4,
+         econ = (econ1+econ2+econ3)/3)
+psych::describe(dplyr::select(dfenc, holis:econ, change))
+```
+Let us compare the dimensions by campus.
+```{r, echo=TRUE}
+stkfacts <- dfenc |>
+  pivot_longer(
+    cols = c(holis, social, econ),
+    names_to = "fact",
+    values_to = "value"
+  ) |>
+  mutate(
+    fact = recode(
+      fact,
+      holis = "Holistic",
+      social = "Social",
+      econ = "Economic"
+    )
+  )
+
+ggplot(stkfacts, aes(y=fact, x=value, fill=campus)) +
+  geom_boxplot() +
+  theme(axis.title.y = element_blank())
+```
+
+Now we compare the dimensions by program.
+```{r, echo=TRUE}
+ggplot(stkfacts, aes(y=fact, x=value, fill=program)) +
+  geom_boxplot() +
+  theme(axis.title.y = element_blank())
+```
+
+The perceived change of the student is shown in the diagram.
+```{r, echo=TRUE}
+ggplot(dfenc, aes(x=change, y=program, fill=program)) +
+  geom_boxplot() +
+  theme(axis.title.y = element_blank())
+```
+
+## Correlation
+
+The ecological intellegence questionnaire is composed of items that use a Likert scale, so these variables are ordinal. We compare three types of correlation: Pearson, Spearman and polychoric. 
+
+### Pearson correlation
+
+The Pearson correlation is used when the variables are continuous and the relationship is linear.
+
+Let $X_1, X_2, \dots, X_p$ be a set of ordinal variables. The Pearson correlation is defined as
+$$
+r_{ij} = \frac{\sum_{k=1}^n (X_{ik} - \bar{X}_i)(X_{jk} - \bar{X}_j)}{\sqrt{\sum_{k=1}^n (X_{ik} - \bar{X}_i)^2 \sum_{k=1}^n (X_{jk} - \bar{X}_j)^2}}
+$$
+where $\bar{X}_i$ is the mean of the $i$th variable.
+
+```{r, echo=TRUE}
+dfencr <- dfenc[,c("holis1", "holis2", "holis3", "holis4", "holis5", "social1", "social2", "social3", "econ1", "econ2", "econ3", "holis", "social", "econ", "change")]
+dfencr$laet <- ifelse(dfenc$program == "LAET", 1, 0)
+dfencr$guadalajara <- ifelse(dfenc$campus == "Guadalajara", 1, 0)
+dfencr$monterrey <- ifelse(dfenc$campus == "Monterrey", 1, 0)
+dfencr$slp <- ifelse(dfenc$campus == "San Luis Potosí", 1, 0)
+dfencr$sinaloa <- ifelse(dfenc$campus == "Sinaloa", 1, 0)
+dfencr$hombre <- ifelse(dfenc$sex == "Hombre", 1, 0)
+dfencr$age21_22 <- ifelse(dfenc$age == "21 a 22 años", 1, 0)
+dfencr$age23_24 <- ifelse(dfenc$age == "23 a 24 años", 1, 0)
+
+ggcorrplot(cor(dplyr::select(dfencr, holis1:sinaloa)), 
+       type = "lower", 
+       lab = TRUE, 
+       lab_size = 2.5, 
+       insig = "blank", 
+       p.mat = cor_pmat(dplyr::select(dfencr, holis1:sinaloa)), 
+       sig.level = 0.20)
+
+
+ggcorrplot(cor(dplyr::select(dfencr, holis:age23_24)), 
+       type = "lower", 
+       lab = TRUE, 
+       lab_size = 2.5, 
+       insig = "blank", 
+       p.mat = cor_pmat(dplyr::select(dfencr, holis:age23_24)), 
+       sig.level = 0.20)
+```
+
+## Scale reliability
+
+Reliability of a scale refers to the consistency and dependability of the results it produces across different instances of measurement. High reliability is crucial for ensuring that the scale provides accurate and reproducible results, making it a trustworthy tool for both clinical and research purposes. 
+
+In research reports, reliability and standard error estimations are being reported form measurement instruments used a study. In item response theory, reliability estimates do not depend on groups, and measurement errors are estimated for every different score.
+
+Reliability is joint characteristic of a test and examinee group, not just a characteristic of a test.
+
+### Cronbach's alpha
+
+When items are used to form a scale they need to have internal consistency. The items should all measure the same thing, so they should be correlated with on another. A useful coefficient for assessing internal consistency is Cronbach's alpha. 
+
+Ordinal aplha is conceptually equivalent to Cronbach's alpha. The critical difference between the two is that ordinal alpha is based on polychoric correlations, while Cronbach's alpha is based on Pearson correlations.
+
+The formula is:
+$$
+\alpha = \frac{k}{k-1} \left( 1-\frac{\sum s_i^2}{s_T^2} \right)
+$$
+where $k$ is the number of items, $s_i^2$ is the variance of the ith item and $s_T^2$ is the variance of the total score formed by summing all the items. If the items are all independent, then $\alpha =0$. If the items are all identical and so perfectly correlated, then $\alpha = 1$. 
+```{r, echo=TRUE}
+psych::alpha(dplyr::select(dfenc, holis1:econ3))
+psych::alpha(dplyr::select(dfenc, holis1:holis5))
+psych::alpha(dplyr::select(dfenc, social1:social4))
+psych::alpha(dplyr::select(dfenc, econ1:econ3))
+```
+
+### Ordinal alpha
+
+Ordinal alpha was introduced by Zumbo et al. (2007) ant it was shown to estimate reliability more accurately than Cronbach's alpha for ordinal response scales.
+
+McDonald (1985, p. 217) describes how one can compute coefficient alpha from a factor analysis model. For a composite score based on k items the coefficient alpha can be computed as
+$$
+\alpha = \frac{k}{k-1} \left( \frac{k(\bar{f})^2 - \bar{f^2}}{k(\bar{f})^2-\bar{u}^2} \right),
+$$
+where $\bar{f}$ is the mean of the factor scores, $\bar{f^2}$ is the mean of the squared factor scores, and $\bar{u}^2$ is the mean of the squared unique variances. The analysis factor is carried out with the polychoric correlation matrix.
+```{r, echo=TRUE}
+cor_poly <- polychoric(dplyr::select(dfenc, holis1:econ3))
+corh_poly <- polychoric(dplyr::select(dfenc, holis1:holis5))
+cors_poly <- polychoric(dplyr::select(dfenc, social1:social4))
+core_poly <- polychoric(dplyr::select(dfenc, econ1:econ3))
+
+cat("Overall alpha =", psych::alpha(cor_poly$rho)$total$raw_alpha, "\n")
+cat("Holistic alpha =", psych::alpha(corh_poly$rho)$total$raw_alpha, "\n")
+cat("Econ alpha =", psych::alpha(core_poly$rho)$total$raw_alpha, "\n")
+cat("Social alpha =", psych::alpha(cors_poly$rho)$total$raw_alpha, "\n")
+psych::alpha(cor_poly$rho)
+psych::alpha(corh_poly$rho)
+psych::alpha(cors_poly$rho)
+psych::alpha(core_poly$rho)
+```
+
+## Kaiser-Meyer-Olkin (KMO) test
+
+The KMO test is a statistical measure to determine how suited data is for factor analysis. The test measures sampling adequacy for each variable in the model and the complete model. The statistic is a measure of the proportion of variance among variables that might be common variance.    
+
+The MSA (Measure of Sampling Adequacy) criterion is calculated and return values between 0 and 1.
+$$
+\hbox{MSA} =  \frac{\sum_{j\neq k} r_{jk}^2}{\sum_{j\neq k} r_{jk}^2 + \sum_{j\neq k} p_{jk}^2}
+$$
+Here $r_{jk}$ is the correlation between the variable in question and another, and $p_{jk}$ is the partial correlation. KMO values between 0.8 and 1 indicate the sampling is adequate. KMO values less than 0.6 indicate the sampling is not adequate and that remedial action should be taken. In contrast, others set this cutoff value at 0.5. A KMO value close to zero means that there are large partial correlations compared to the sum of correlations. In other words, there are widespread correlations which would be a large problem for factor analysis.
+
+```{r, echo=TRUE}
+cor_matrix <- cor(dplyr::select(dfenc,holis1:econ3))
+KMO(cor_matrix)
+cat("Overall MSA =", KMO(cor_matrix)$MSA, "\n")
+```
+
+## Exploratory factor analysis
+
+```{r, echo=TRUE}
+M1 <- fa(cor_matrix, nfactors = 3, rotate =  "oblimin" )
+print(M1)
+fa.diagram(M1, main="cor_matrix")
+```
+
+## Confirmatory factor analysis
+
+### Maximum Likelihood
+
+Let us estimate the model with Maximum Likelihood.
+
+```{r, echo=TRUE}
+dfencc <- dfenc
+colnames(dfencc) <- c("date", "student", "programa", "campus", "sex", 
+                      "nationality", "age", "Item1", "Item2", "Item3",
+                      "Item4", "Item5", "Item6", "Item7", "Item8",
+                      "Item9", "Item10", "Item11", "Item12", "change",
+                      "argument", "holis", "social", "econ")
+dfitems <- dplyr::select(dfencc, Item1:Item12)
+mla <- 'holistic =~ Item1 + Item2 + Item3 + Item4 + Item5
+        social =~ Item6 + Item7 + Item8 + Item9
+        econ =~ Item10 + Item11 + Item12 '
+fit_ml <- cfa(mla, data=dfitems, std.lv=TRUE)
+summary(fit_ml, fit.measures=TRUE, standardized=TRUE)
+# Check modification indices to identify potential model improvements
+modindices(fit_ml, sort = TRUE, minimum.value = 10)
+```
+
+```{r, echo=TRUE}
+library(semPlot)
+
+semPaths(fit_ml, "path", "stand", layout="spring", edge.color="blue", 
+         nCharNodes=6, edge.label.cex=.8, color = list(
+              lat = "darkolivegreen3", 
+              man = "ivory2"))
+```
+
+
+## Multiple linear regression
+
+```{r, echo=TRUE}
+model <- lm(change ~ laet + guadalajara + monterrey + slp + sinaloa + hombre + age21_22 + age23_24 + holis + social + econ,
+            data = dfencr,
+            y = TRUE) # Include because MASS::boxcox() lose access to dfencr
+summary(model)
+
+# Residual analysis
+p1 <- ggplot(mapping = aes(sample = residuals(model))) + 
+  stat_qq_point(size = 1, color="black") + 
+  stat_qq_line(color="red") + 
+  labs(x="Change", y = "Residuals")
+p2 <- ggplot(mapping = aes(x=fitted(model), y=residuals(model))) +
+  geom_point() +
+  labs(x="Fitted values", y="Residuals") +
+  theme(legend.position = "top")
+grid.arrange(p1, p2, nrow=1)
+
+# Kolmogorov-Smirnov test
+ksout <- ks.test(residuals(model), "pnorm", mean=0, sd=sd(residuals(model))) 
+print(ksout)
+```
+
+```{r echo=FALSE}
+# Save dfencr dataset to a csv file
+data_file_path_out <- here::here("data", "Eco_Intel2_regression.csv")
+write.csv(dfencr, file = data_file_path_out, row.names = FALSE)
+```
+
+To improve normal fit we apply a Box-Cox transformation.
+
+```{r, echo=TRUE}
+bc <- boxcox(model, lambda = seq(-3, 3, 0.1))
+lambda_hat <- bc$x[which.max(bc$y)]
+cat("Estimated BC transformation:",lambda_hat,"\n")
+
+if (abs(lambda_hat) < 0.01) {
+  dfencr$change_bc <- log(dfenc$change)
+} else {
+  dfencr$change_bc <- (dfenc$change^lambda_hat-1)/lambda_hat
+}
+
+model_bc <- lm(change_bc ~ laet + guadalajara + monterrey + slp + sinaloa +
+                 hombre + age21_22 + age23_24 + holis + social + econ,
+               data = dfencr)
+summary(model_bc)
+
+# Residual analysis
+p1 <- ggplot(mapping = aes(sample = residuals(model_bc))) + 
+  stat_qq_point(size = 1, color="black") + 
+  stat_qq_line(color="red") + 
+  labs(x="Change", y = "Residuals")
+p2 <- ggplot(mapping = aes(x=fitted(model_bc), y=residuals(model_bc))) +
+  geom_point() +
+  labs(x="Fitted values", y="Residuals") +
+  theme(legend.position = "top")
+grid.arrange(p1, p2, nrow=1)
+```
+
+## ANOVA analysis
+
+```{r echo=TRUE}
+# Run ANOVA analysis to compare program
+anova_holis <- aov(holis ~ program, data=dfenc)
+summary(anova_holis)
+anova_social <- aov(social ~ program, data=dfenc)
+summary(anova_social)
+anova_econ <- aov(econ ~ program, data=dfenc)
+summary(anova_econ)
+anova_change <- aov(change ~ program, data=dfenc)
+summary(anova_change)
+```
+
+## References
+
+Espinoza, S. C., & Novoa-Muñoz, F. (2018). Ventajas del alfa ordinal respecto al alfa de Cronbach ilustradas con la encuesta AUDIT-OMS. Revista Panamericana de Salud Pública, 42, e65.
+
+Marôco, J. (2024). Factor Analysis of Ordinal Items: Old Questions, Modern Solutions?.
+
+Nye, C. D. (2023). Reviewer resources: Confirmatory factor analysis. Organizational Research Methods, 26(4), 608-628.
+
+Okur-Berberoglu, E. (2020). An ecological intelligence scale intended for adults. World Futures, 76(3), 133-152.
+
+Yves Rosseel (2012). lavaan: An R Package for Structural Equation Modeling. Journal of Statistical Software, 48(2), 1-36. URL http://www.jstatsoft.org/v48/i02/
+
+Zumbo, B. D., Gadermann, A. M., & Zeisser, C. (2007). Ordinal versions of coefficients alpha and theta for Likert rating scales. Journal of modern applied statistical methods, 6, 21-29.

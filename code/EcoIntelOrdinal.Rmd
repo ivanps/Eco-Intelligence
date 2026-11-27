@@ -296,7 +296,7 @@ modindices(fit_ml, sort = TRUE, minimum.value = 10)
 ```{r, echo=TRUE}
 library(semPlot)
 
-semPaths(fit_ml, "path", "est", layout="spring", edge.color="blue", 
+semPaths(fit_ml, "path", "stand", layout="spring", edge.color="blue", 
          nCharNodes=6, edge.label.cex=.8, color = list(
               lat = "darkolivegreen3", 
               man = "ivory2"))
@@ -332,7 +332,7 @@ library(semPlot)
 # "std" The variance of both observed and latent variables is set to 1
 # "std.all" Same as "std"
 # "std.lv" Only the variance of latent variables is set to 1
-semPaths(fit_dwls, "path", "est", layout="spring", edge.color="blue", 
+semPaths(fit_dwls, "path", "stand", layout="spring", edge.color="blue", 
          nCharNodes=6, edge.label.cex=.8, color = list(
               lat = "darkolivegreen3", 
               man = "ivory2"))
